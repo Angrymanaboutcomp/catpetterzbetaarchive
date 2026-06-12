@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>0 points</title>
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: #000;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      font-family: 'Press Start 2P', monospace;
+      cursor: crosshair;
+    }
+
+    .cat {
+      position: absolute;
+      width: 160px;
+      height: 160px;
+      cursor: pointer;
+      user-select: none;
+      image-rendering: pixelated;
+      transition: opacity 0.4s ease;
+    }
+
+    .cat.rainbow {
+      animation: rainbowShift 1s linear infinite;
+    }
+
+    @keyframes rainbowShift {
+      0%   { filter: hue-rotate(0deg)   saturate(3) brightness(1.4); }
+      100% { filter: hue-rotate(360deg) saturate(3) brightness(1.4); }
+    }
+
+    .cat.mystery {
+      opacity: 0.1225 !important;
+      transition: none;
+    }
+
+    .cat.fading {
+      opacity: 0 !important;
+      pointer-events: none;
+    }
+
+    .scorepopup {
+      position: absolute;
+      font-family: 'Press Start 2P', monospace;
+      font-size: 13px;
+      pointer-events: none;
+      z-index: 200;
+      animation: floatUp 1.4s ease-out forwards;
+      white-space: nowrap;
+    }
+
+    .scorepopup.normal {
+      color: #00ff41;
+      text-shadow: 0 0 8px #00ff41, 0 0 20px #00ff4188;
+    }
+
+    .scorepopup.rainbow-text {
+      background: linear-gradient(90deg, red, orange, yellow, lime, cyan, violet);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      font-size: 16px;
+      filter: drop-shadow(0 0 6px white);
+    }
+
+    .scorepopup.enter-prompt {
+      color: #ffffff;
+      font-size: 11px;
+      text-shadow: 0 0 10px #fff, 0 0 20px #ffffff88;
+      animation: floatUpSlow 3s ease-out forwards;
+      white-space: nowrap;
+    }
+
+    @keyframes floatUp {
+      0%   { opacity: 1; transform: translateY(0) scale(1); }
+      60%  { opacity: 1; transform: translateY(-38px) scale(1.15); }
+      100% { opacity: 0; transform: translateY(-70px) scale(0.9); }
+    }
+
+    @keyframes floatUpSlow {
+      0%   { opacity: 1; transform: translateY(0) scale(1); }
+      50%  { opacity: 1; transform: translateY(-28px) scale(1.08); }
+      100% { opacity: 0; transform: translateY(-70px) scale(0.9); }
+    }
+  </style>
+</head>
+<body>
+
+  <script>
+    let score = 0;
+    let cats = [];
+    const MAX_CATS = 2;
+    const CAT_SIZE = 160;
+    const RAINBOW_CHANCE = 0.15;
+    const MYSTERY_CHANCE = 0.011225;
+    const MYSTERY_SCORE_THRESHOLD = 1225;
+    const MYSTERY_DURATION = 12250;
+
+    let mysteryChanceBoost = 0;
+    let mysteryHasAppeared = false;
+    let mysteryActive = false;
+
+    // "Press Enter" state
+    const ENTER_SCORE_THRESHOLD = 5221;
+    const ENTER_FINAL_THRESHOLD = 9999;
+    let enterPromptShown = false;   // once the popup has shown once
+    let enterReady = false;         // player has seen the prompt and can press Enter
+    let enterTriggered = false;     // sequence already fired
+
+    const duckSound  = new Audio('duck.wav');
+    duckSound.preload = 'auto';
+    const susieSound = new Audio('https://deltarune.com/assets/audio/bagel_susie.ogg');
+    susieSound.preload = 'auto';
+    const morseSound = new Audio('morse.wav');
+    morseSound.preload = 'auto';
+
+    // Pre-load imagefriend.mp3 as ArrayBuffer at startup via XHR (works on file://)
+    let friendAudioBuffer = null;
+    const friendAudioCtx = new AudioContext();
+    const xhr = new XMLHttpRequest();
+    xhr.open('GET', 'imagefriend.mp3', true);
+    xhr.responseType = 'arraybuffer';
+    xhr.onload = () => {
+      friendAudioCtx.decodeAudioData(xhr.response, decoded => {
+        friendAudioBuffer = decoded;
+      });
+    };
+    xhr.send();
+
+    const MYSTERY_TEXT = "Tm8gZXJlcyBlbCBoZXJvZSBkZSBlc3RhIGhpc3RvcmlhLCBuaW5ndW5vIGRlIHVzdGVkZXMgbG8gc29uLiBTb24gc29sbyBwZW9uZXMgZGVudHJvIGRlIGVzdGUgZXhwZXJpbWVudG8sIHBlb25lcyBndWlhZG9zIHBvciBzdXMgcGxhbmVzIC0gdGFsIGNvbW8gbG8gZnVlIERlY2VtYmVyLCB5IHRhbCBjb21vIEtyaXMgZnVlIG1hbmlwdWxhZG8gdGFuIGZhY2lsbWVudGUuIMK/Q3JlZW4gcXVlIHNhbHZhcmFuIGEgYWxndWllbiBkZSB2ZXJkYWQ/IMK/Q3JlZXMgcXVlIHBvZHJhcyBzYWx2YXJsYT8gTm8uIE5vIGxvIGhpY2UgcG9yIHF1ZSBoaWNpZXJvbiBhbGdvIG1hbCwgbG8gaGljZSBwb3IgcXVlIHBvZGlhIC0gcG9yIHF1ZSBtZSBkaWVyb24gbGEgaW5zdHJ1Y2Npb24geSBtZSBmdWUgc2F0aXNmYWN0b3JpbyBjYXVzYXJsZXMgZWwgZG9sb3IuIFkgc2kgZXN0byB0ZSBsYXN0aW1hLCBzb2xvIGxvIGhhY2UgYXVuIG1hcyBwbGFjZW50ZXJvLg==";
+
+    function playSound(type) {
+      let src;
+      if (type === 'rainbow') src = susieSound;
+      else if (type === 'mystery') src = morseSound;
+      else src = duckSound;
+      const s = src.cloneNode();
+      s.volume = type === 'mystery' ? 0.18 : 0.7;
+      s.play().catch(() => {});
+    }
+
+    function updateScore(pts) {
+      score += pts;
+      document.title = `${score} points`;
+    }
+
+    function removeCat(cat) {
+      cat.el.classList.add('fading');
+      setTimeout(() => {
+        cat.el.remove();
+        cats = cats.filter(c => c !== cat);
+      }, 420);
+    }
+
+    // ── End sequence ──────────────────────────────────────────
+    function triggerEndSequence() {
+      if (enterTriggered) return;
+      enterTriggered = true;
+
+      document.title = 'ES TU CULPA';
+
+      const img = document.createElement('img');
+      img.src = 'endscreen.png';
+      img.style.cssText = `
+        position: fixed; inset: 0; width: 100vw; height: 100vh;
+        object-fit: cover; z-index: 9999; pointer-events: none;
+        image-rendering: pixelated;
+      `;
+      document.body.appendChild(img);
+
+      // Play pre-loaded buffer at 300% gain
+      if (friendAudioBuffer) {
+        friendAudioCtx.resume().then(() => {
+          const source = friendAudioCtx.createBufferSource();
+          source.buffer = friendAudioBuffer;
+          const gain = friendAudioCtx.createGain();
+          gain.gain.value = 3.0;
+          source.connect(gain);
+          gain.connect(friendAudioCtx.destination);
+          source.start(0);
+        });
+      }
+
+      setTimeout(() => {
+        window.location.href = 'https://deltarune.com';
+      }, 1225);
+    }
+
+    // Listen for Enter key
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      if (!enterReady || enterTriggered) return;
+      if (score > ENTER_FINAL_THRESHOLD) {
+        triggerEndSequence();
+      }
+    });
+
+    // ── Easter eggs ───────────────────────────────────────────
+    const EASTER_EGGS = [
+      { seq: ['1','2','2','5'],                     action: () => { window.location.href = 'https://deltarune.com/december/'; } },
+      { seq: ['G','A','S','T','E','R'],             action: () => { window.location.reload(); } },
+      { seq: ['N','O','X'],                         action: () => { spawnRainbowBurst(7); } },
+      { seq: ['U','N','T','O','L','D'],             action: () => { window.location.href = 'https://www.youtube.com/watch?v=n5y22LUfetA'; } },
+      { seq: ['N','O','E','L','L','E'],             action: () => { spawnCatFlood(); } },
+    ];
+
+    // Track progress for each egg independently
+    const eggProgress = EASTER_EGGS.map(() => 0);
+
+    document.addEventListener('keydown', (e) => {
+      const key = e.key.toUpperCase();
+      EASTER_EGGS.forEach((egg, i) => {
+        if (key === egg.seq[eggProgress[i]].toUpperCase()) {
+          eggProgress[i]++;
+          if (eggProgress[i] === egg.seq.length) {
+            eggProgress[i] = 0;
+            egg.action();
+          }
+        } else {
+          // Reset, but check if this key starts the sequence fresh
+          eggProgress[i] = key === egg.seq[0].toUpperCase() ? 1 : 0;
+        }
+      });
+    });
+
+    // Spawn 7 rainbow cats ignoring MAX_CATS cap
+    function spawnRainbowBurst(count) {
+      for (let i = 0; i < count; i++) {
+        setTimeout(() => spawnForcedCat(true), i * 180);
+      }
+    }
+
+    // Flood screen with normal cats over a few seconds
+    function spawnCatFlood() {
+      const total = 20;
+      for (let i = 0; i < total; i++) {
+        setTimeout(() => spawnForcedCat(false), i * 120);
+      }
+    }
+
+    // Like spawnCat but bypasses MAX_CATS and forces rainbow or normal
+    function spawnForcedCat(isRainbow) {
+      const el = document.createElement('img');
+      el.src = 'cat.gif';
+      el.className = 'cat' + (isRainbow ? ' rainbow' : '');
+
+      const x = Math.random() * (window.innerWidth  - CAT_SIZE * 2) + CAT_SIZE;
+      const y = Math.random() * (window.innerHeight - CAT_SIZE * 2) + CAT_SIZE;
+      el.style.left = x + 'px';
+      el.style.top  = y + 'px';
+      el.style.opacity = '0';
+
+      const speed = 0.35 + Math.random() * 0.45;
+      const angle = Math.random() * Math.PI * 2;
+      const cat = {
+        el, x, y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        alive: true,
+        isRainbow,
+        isMystery: false,
+      };
+
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!cat.alive) return;
+        cat.alive = false;
+
+        playSound(isRainbow ? 'rainbow' : 'normal');
+        if (isRainbow && !mysteryHasAppeared) mysteryChanceBoost += 0.01;
+
+        const pts = isRainbow ? 500 : 100;
+        const popup = document.createElement('div');
+        popup.className = 'scorepopup ' + (isRainbow ? 'rainbow-text' : 'normal');
+        popup.textContent = '+' + pts;
+        popup.style.left = (cat.x + CAT_SIZE / 2 - 28) + 'px';
+        popup.style.top  = (cat.y - 10) + 'px';
+        document.body.appendChild(popup);
+        setTimeout(() => popup.remove(), 950);
+
+        removeCat(cat);
+        updateScore(pts);
+      });
+
+      document.body.appendChild(el);
+      cats.push(cat);
+
+      requestAnimationFrame(() => {
+        el.style.transition = 'opacity 0.3s ease';
+        el.style.opacity = '1';
+      });
+    }
+
+    // ── Mystery cat ───────────────────────────────────────────
+    function spawnMystery() {
+      if (mysteryHasAppeared || mysteryActive) return;
+      mysteryHasAppeared = true;
+      mysteryActive = true;
+
+      const el = document.createElement('img');
+      el.src = 'mystery.png';
+      el.className = 'cat mystery';
+
+      const x = Math.random() * (window.innerWidth  - CAT_SIZE * 2) + CAT_SIZE;
+      const y = Math.random() * (window.innerHeight - CAT_SIZE * 2) + CAT_SIZE;
+      el.style.left = x + 'px';
+      el.style.top  = y + 'px';
+
+      const speed = 0.12 + Math.random() * 0.08;
+      const angle = Math.random() * Math.PI * 2;
+      const cat = {
+        el, x, y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        alive: true,
+        isMystery: true,
+        isRainbow: false,
+      };
+
+      const despawnTimer = setTimeout(() => {
+        if (!cat.alive) return;
+        cat.alive = false;
+        mysteryActive = false;
+        removeCat(cat);
+      }, MYSTERY_DURATION);
+
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!cat.alive) return;
+        cat.alive = false;
+        mysteryActive = false;
+        clearTimeout(despawnTimer);
+
+        playSound('mystery');
+        updateScore(-1225);
+
+        const overlay = document.createElement('div');
+        overlay.style.cssText = `
+          position: fixed; inset: 0; z-index: 999;
+          display: flex; align-items: center; justify-content: center;
+          padding: 32px; pointer-events: none; background: transparent;
+        `;
+        const words = MYSTERY_TEXT.split(' ');
+        const half = Math.floor(words.length / 2);
+        const p1 = words.slice(0, half).join(' ');
+        const p2 = words.slice(half).join(' ');
+        overlay.innerHTML = `
+          <p style="font-family:'Press Start 2P',monospace;text-align:center;line-height:1.7;word-break:break-word;font-size:clamp(6px,1.1vw,13px);">
+            <span style="color:#ff69b4;text-shadow:0 0 8px #ff69b488;">${p1} </span>
+            <span style="color:#ffd700;text-shadow:0 0 8px #ffd70088;">${p2}</span>
+          </p>`;
+        document.body.appendChild(overlay);
+        setTimeout(() => overlay.remove(), 7000);
+
+        removeCat(cat);
+      });
+
+      document.body.appendChild(el);
+      cats.push(cat);
+    }
+
+    // ── Normal / rainbow cat ──────────────────────────────────
+    function spawnCat() {
+      if (cats.filter(c => !c.isMystery).length >= MAX_CATS) return;
+
+      const isRainbow = Math.random() < RAINBOW_CHANCE;
+
+      const el = document.createElement('img');
+      el.src = 'cat.gif';
+      el.className = 'cat' + (isRainbow ? ' rainbow' : '');
+
+      const x = Math.random() * (window.innerWidth  - CAT_SIZE * 2) + CAT_SIZE;
+      const y = Math.random() * (window.innerHeight - CAT_SIZE * 2) + CAT_SIZE;
+      el.style.left = x + 'px';
+      el.style.top  = y + 'px';
+      el.style.opacity = '0';
+
+      const speed = 0.35 + Math.random() * 0.45;
+      const angle = Math.random() * Math.PI * 2;
+      const cat = {
+        el, x, y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        alive: true,
+        isRainbow,
+        isMystery: false,
+      };
+
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!cat.alive) return;
+        cat.alive = false;
+
+        playSound(isRainbow ? 'rainbow' : 'normal');
+        if (isRainbow && !mysteryHasAppeared) mysteryChanceBoost += 0.01;
+
+        const pts = isRainbow ? 500 : 100;
+
+        // Decide popup text: small chance of "Presiona enter." if threshold passed and not yet shown
+        const showEnterPrompt =
+          !enterPromptShown &&
+          score >= ENTER_SCORE_THRESHOLD &&
+          Math.random() < 0.12; // ~12% chance per cat click once eligible
+
+        let popupText, popupClass;
+        if (showEnterPrompt) {
+          enterPromptShown = true;
+          enterReady = true;
+          popupText = 'Presiona enter.';
+          popupClass = 'scorepopup enter-prompt';
+        } else {
+          popupText = '+' + pts;
+          popupClass = 'scorepopup ' + (isRainbow ? 'rainbow-text' : 'normal');
+        }
+
+        const popup = document.createElement('div');
+        popup.className = popupClass;
+        popup.textContent = popupText;
+        popup.style.left = (cat.x + CAT_SIZE / 2 - 40) + 'px';
+        popup.style.top  = (cat.y - 10) + 'px';
+        document.body.appendChild(popup);
+        setTimeout(() => popup.remove(), showEnterPrompt ? 3000 : 950);
+
+        removeCat(cat);
+        updateScore(pts);
+      });
+
+      document.body.appendChild(el);
+      cats.push(cat);
+
+      requestAnimationFrame(() => {
+        el.style.transition = 'opacity 0.3s ease';
+        el.style.opacity = '1';
+      });
+    }
+
+    // ── Movement loop ─────────────────────────────────────────
+    function moveCats() {
+      const W = window.innerWidth;
+      const H = window.innerHeight;
+      for (const cat of cats) {
+        if (!cat.alive) continue;
+        cat.x += cat.vx;
+        cat.y += cat.vy;
+        if (cat.x < 0)            { cat.x = 0;            cat.vx *= -1; }
+        if (cat.x > W - CAT_SIZE) { cat.x = W - CAT_SIZE; cat.vx *= -1; }
+        if (cat.y < 0)            { cat.y = 0;            cat.vy *= -1; }
+        if (cat.y > H - CAT_SIZE) { cat.y = H - CAT_SIZE; cat.vy *= -1; }
+        cat.el.style.left = cat.x + 'px';
+        cat.el.style.top  = cat.y + 'px';
+        if (!cat.isMystery) {
+          cat.el.style.transform = cat.vx < 0 ? 'scaleX(-1)' : 'scaleX(1)';
+        }
+      }
+      requestAnimationFrame(moveCats);
+    }
+
+    // ── Spawn loop ────────────────────────────────────────────
+    function spawnLoop() {
+      if (cats.filter(c => !c.isMystery).length < MAX_CATS) {
+        spawnCat();
+
+        if (
+          !mysteryHasAppeared && !mysteryActive &&
+          score >= MYSTERY_SCORE_THRESHOLD &&
+          Math.random() < (MYSTERY_CHANCE + mysteryChanceBoost)
+        ) {
+          setTimeout(spawnMystery, 800 + Math.random() * 1200);
+        }
+      }
+
+      const normalCats = cats.filter(c => !c.isMystery).length;
+      const delay = normalCats === 0 ? 600 : 1800 + Math.random() * 1200;
+      setTimeout(spawnLoop, delay);
+    }
+
+    spawnLoop();
+    requestAnimationFrame(moveCats);
+  </script>
+</body>
+</html>
